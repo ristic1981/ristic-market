@@ -1,0 +1,4 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+yfinance>=0.2.54
+pandas>=2.0
