@@ -36,24 +36,23 @@ def cached_quote(symbol, minute):
         last = hist.iloc[-1]
         price = float(last["Close"])
         daily = t.history(period="1mo", interval="1d", auto_adjust=False).dropna(subset=["Close"])
-        meta = t.history_metadata
         quote_date = hist.index[-1].date()
         timestamp = int(hist.index[-1].timestamp())
         timestamp_kind = "bar"
-        market_time = meta.get("regularMarketTime")
-        market_price = meta.get("regularMarketPrice")
-        if market_time and market_price is not None and math.isfinite(float(market_price)) and int(market_time) >= timestamp and int(market_time) <= time.time()+60:
-            price = float(market_price)
-            timestamp = int(market_time)
-            timestamp_kind = "provider"
-            quote_date = pd.Timestamp(timestamp, unit="s", tz="UTC").tz_convert(hist.index.tz).date()
         prior = daily[daily.index.date < quote_date]
         if prior.empty:
             raise HTTPException(502, "Previous trading day close unavailable")
         previous = float(prior.iloc[-1]["Close"])
         if not math.isfinite(price) or not math.isfinite(previous) or previous <= 0:
             raise HTTPException(502, "Invalid quote data")
-        currency = meta.get("currency")
+        currency = None
+        try:
+            currency = t.fast_info.get("currency", None)
+        except Exception:
+            pass
+        if not currency:
+            suffixes = {".ST": "SEK", ".OL": "NOK", ".CO": "DKK", ".HE": "EUR"}
+            currency = next((v for k, v in suffixes.items() if symbol.endswith(k)), None)
         if not currency and not symbol.startswith("^"):
             raise HTTPException(502, "Quote currency unavailable")
         return {
