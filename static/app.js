@@ -41,8 +41,16 @@ renderMovers();renderEventOptions();let selectedChart=$("chartSymbol").value;let
 if(!watch.some(x=>x.symbol===$("chartSymbol").value))$("chartSymbol").value=watch.find(x=>!x.symbol.startsWith("^"))?.symbol||"";
 $("alertCount").textContent=alerts.length+(lang==="sv"?" AKTIVA":" ACTIVE");renderAlerts();renderPositions();drawChart($("chartSymbol").value)}
 function renderAlerts(){$("alertsList").innerHTML=alerts.map((a,i)=>`<div class="alert-item"><div><b>${esc(a.symbol)}</b><small>${a.direction==="above"?tr("Above"):tr("Below")} ${a.price}</small></div><button class="del" data-alert="${i}">×</button></div>`).join("")||'<div class="empty">No alerts yet.</div>'}
-function renderPositions(){let total=0,cost=0;$("positionsList").innerHTML=positions.map((p,i)=>{let q=quotes[p.symbol],val=q&&!q.error?q.price*p.qty:0;total+=val;cost+=p.avg*p.qty;return `<div class="position-item"><div><b>${esc(p.symbol)}</b><small>${p.qty} shares · avg ${p.avg}</small></div><div class="${val-p.avg*p.qty>=0?'positive':'negative'}">${q&&!q.error?fmt(val,q.currency):"—"}<small>${q&&!q.error?((q.price-p.avg)/p.avg*100).toFixed(2)+"%":tr("Waiting")}</small></div><button class="del" data-pos="${i}">×</button></div>`}).join("")||'<div class="empty">No positions added.</div>';
-$("portfolioSummary").textContent=positions.length?`Market value ${total.toFixed(2)} · Cost ${cost.toFixed(2)} · P/L ${(total-cost).toFixed(2)} (mixed currencies not converted)`:tr("No positions added.")}
+function renderPositions(){
+ const totals=new Map();let missing=0;
+ $("positionsList").innerHTML=positions.map((p,i)=>{
+ const q=quotes[p.symbol],valid=q&&!q.error&&q.currency&&Number.isFinite(q.price)&&Number.isFinite(p.qty)&&Number.isFinite(p.avg);
+ const val=valid?q.price*p.qty:0,cost=p.avg*p.qty;
+ if(valid){const t=totals.get(q.currency)||{val:0,cost:0};t.val+=val;t.cost+=cost;totals.set(q.currency,t)}else missing++;
+ return '<div class="position-item"><div><b>'+esc(p.symbol)+'</b><small>'+p.qty+(lang==="sv"?" st · snitt ":" shares · avg ")+p.avg+'</small></div><div class="'+(valid?cls(val-cost):"muted")+'">'+(valid?esc(fmt(val,q.currency)):"—")+'<small>'+(valid&&cost>0?pct((val-cost)/cost*100):"—")+'</small></div><button class="del" data-pos="'+i+'">×</button></div>';
+ }).join("")||'<div class="empty">'+tr("No positions added.")+'</div>';
+ $("portfolioSummary").textContent=positions.length?[...totals].map(([c,t])=>c+": "+fmt(t.val,c)+" · "+(lang==="sv"?"Resultat ":"P/L ")+fmt(t.val-t.cost,c)).concat(missing?[(lang==="sv"?"Innehav utan kurs: ":"Positions without quote: ")+missing]:[]).join(" | "):tr("No positions added.");
+}
 function checkAlerts(){alerts=alerts.filter(a=>{let q=quotes[a.symbol];if(!q||q.error)return true;let hit=a.direction==="above"?q.price>=a.price:q.price<=a.price;if(hit){let msg=`${esc(a.symbol)} reached ${fmt(q.price,q.currency)} (target ${a.price})`;toast(msg);if("Notification"in window&&Notification.permission==="granted")new Notification("Ristic Market",{body:msg});return false}return true});save();renderAlerts();$("alertCount").textContent=alerts.length+(lang==="sv"?" AKTIVA":" ACTIVE")}
 function drawChart(symbol){loadTechnical(symbol);let q=quotes[symbol];$("chartTitle").textContent=(watch.find(x=>x.symbol===symbol)?.name||symbol)+(lang==="sv"?" · Kurshistorik":" · Price history");if(!q||q.error||!window.Chart)return;let ctx=$("priceChart").getContext("2d");if(chart)chart.destroy();chart=new Chart(ctx,{type:"line",data:{labels:q.history.map(x=>new Date(x.time*1000).toLocaleString()),datasets:[{data:q.history.map(x=>x.close),borderColor:"#6ea8ff",backgroundColor:"#6ea8ff18",fill:true,tension:.25,pointRadius:0,borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:"#91a1b7",maxTicksLimit:7},grid:{display:false}},y:{ticks:{color:"#91a1b7"},grid:{color:"#26364d"}}}}})}
 $("watchRows").addEventListener("click",e=>{let d=e.target.closest("[data-del]");if(d){watch=watch.filter(x=>x.symbol!==d.dataset.del);save();render();return}let tr=e.target.closest("tr[data-symbol]");if(tr){$("chartSymbol").value=tr.dataset.symbol;drawChart(tr.dataset.symbol)}});
@@ -114,6 +122,16 @@ async function loadEvents(){
  add("h3",lang==="sv"?"Nyheter":"News");
  for(const n of d.news){const url=new URL(n.url);if(url.protocol!=="https:")continue;const a=add("a",n.title);a.href=url.href;a.target="_blank";a.rel="noopener noreferrer";add("p",[n.publisher,typeof n.published==="number"?time(n.published):n.published].filter(Boolean).join(" · "));}
  if(!d.news.length)add("p",lang==="sv"?"Inga tillgängliga nyheter":"No available news");
+ const extra=await fetch("/api/disclosures/"+encodeURIComponent(symbol)).then(r=>r.ok?r.json():null).catch(()=>null);
+ add("h3",lang==="sv"?"Utdelningar":"Dividends");
+ if(extra){
+ for(const [k,v] of Object.entries(extra.upcoming))add("p",(lang==="sv"?(k==="Dividend Date"?"Utbetalningsdag":"X-dag"):k)+": "+v);
+ for(const d of extra.dividends.slice(-8).reverse())add("p",d.date+" · "+d.amount.toLocaleString(lang==="sv"?"sv-SE":"en-US")+(lang==="sv"?" per aktie (kursvaluta)":" per share (quote currency)"));
+ }
+ if(!extra?.dividends.length)add("p",lang==="sv"?"Ingen tillgänglig utdelningshistorik":"No available dividend history");
+ add("h3",lang==="sv"?"Insynstransaktioner":"Insider transactions");
+ for(const i of extra?.insiders||[])add("p",[i["Start Date"],i.Insider,i.Transaction,i.Text,i.Shares].filter(Boolean).join(" · "));
+ if(!extra?.insiders.length)add("p",lang==="sv"?"Inga tillgängliga uppgifter. Det betyder inte att transaktioner saknas.":"No available records. This does not mean there were no transactions.");
  add("small",lang==="sv"?"Källa: Yahoo Finance. Kontrollera rapportdatum hos bolaget.":"Source: Yahoo Finance. Verify earnings dates with the company.");
  }catch{box.textContent=lang==="sv"?"Data saknas tillfälligt.":"Data temporarily unavailable."}finally{button.disabled=false;}
 }
