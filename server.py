@@ -40,6 +40,7 @@ def cached_quote(symbol, minute):
     try:
         t = yf.Ticker(symbol)
         hist = t.history(period="5d", interval="5m", auto_adjust=False)
+        daily_fallback = hist.empty
         if hist.empty:
             hist = t.history(period="1mo", interval="1d", auto_adjust=False)
         if hist.empty:
@@ -52,7 +53,7 @@ def cached_quote(symbol, minute):
         daily = t.history(period="1mo", interval="1d", auto_adjust=False).dropna(subset=["Close"])
         quote_date = hist.index[-1].date()
         timestamp = int(hist.index[-1].timestamp())
-        timestamp_kind = "bar"
+        timestamp_kind = "daily_bar" if daily_fallback else "bar"
         # Prefer the daily closing value once the exchange session has ended.
         calendar = {"^OMX":"XSTO","^GSPC":"XNYS","^IXIC":"XNYS"}.get(symbol)
         if not calendar:
@@ -93,6 +94,8 @@ def cached_quote(symbol, minute):
             "timestamp": timestamp,
             "timestampKind": timestamp_kind,
             "fetchedAt": int(time.time()),
+            "ageSeconds": max(0,int(time.time())-timestamp),
+            "realtimeVerified": False,
             "source": "Yahoo Finance (unofficial; may be delayed)",
             "history": [{"time": int(idx.timestamp()), "close": float(row["Close"])}
                         for idx, row in hist.tail(180).iterrows()]
@@ -206,5 +209,22 @@ def cached_disclosures(symbol,bucket):
     except Exception:
         pass
     return result
+
+@app.get("/api/fx")
+def fx():
+    return cached_fx(int(time.time()//900))
+
+@lru_cache(maxsize=32)
+def cached_fx(bucket):
+    rates = {"SEK":{"rate":1,"timestamp":None}}
+    for currency in ("USD","EUR","NOK","DKK","GBP","CHF","CAD","JPY"):
+        try:
+            h = yf.Ticker(currency+"SEK=X").history(period="5d",interval="1h")["Close"].dropna()
+            v = float(h.iloc[-1])
+            if math.isfinite(v) and v>0:
+                rates[currency] = {"rate":v,"timestamp":int(h.index[-1].timestamp())}
+        except Exception:
+            pass
+    return {"rates":rates,"source":"Yahoo Finance","realtimeVerified":False}
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
