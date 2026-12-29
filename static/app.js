@@ -18,11 +18,24 @@ const cls=n=>n>=0?"positive":"negative";
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2600)}
 function time(ts){return ts?new Date(ts*1000).toLocaleString(lang==="sv"?"sv-SE":"en-US",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"—"}
 async function getQuote(symbol){let r=await fetch("/api/quote/"+encodeURIComponent(symbol));if(!r.ok)throw Error((await r.json()).detail||tr("No data"));return r.json()}
+let marketStatus={};
+function renderMarketStatus(){
+ const box=$("exchangeStatus");if(!box)return;
+ box.replaceChildren();
+ for(const [key,name] of [["sweden","Stockholm"],["usa","USA (NYSE)"],["norway","Oslo"],["denmark",lang==="sv"?"Köpenhamn":"Copenhagen"],["finland",lang==="sv"?"Helsingfors":"Helsinki"]]){
+ const item=document.createElement("span"), state=marketStatus[key];
+ item.className="exchange-chip";
+ item.textContent=name+" · "+(state?.open===true?(lang==="sv"?"Öppet":"Open"):state?.open===false?(lang==="sv"?"Stängt":"Closed"):(lang==="sv"?"Okänd status":"Unknown"));
+ if(state?.nextOpen&&!state.open)item.title=(lang==="sv"?"Nästa öppning: ":"Next open: ")+time(state.nextOpen);
+ box.append(item);
+ }
+}
+async function refreshMarketStatus(){try{const r=await fetch("/api/market-status");if(!r.ok)throw Error();marketStatus=await r.json()}catch{marketStatus={}}renderMarketStatus()}
 let refreshing=false;
-async function refresh(){if(refreshing)return;refreshing=true;try{ $("refreshBtn").textContent=tr("↻ Updating"); await Promise.all([...new Set([...watch.map(x=>x.symbol),"^OMX","^GSPC","^IXIC"])].map(async symbol=>{try{quotes[symbol]=await getQuote(symbol)}catch(e){quotes[symbol]={error:e.message}}}));render();$("lastUpdate").textContent=new Date().toLocaleTimeString();$("refreshBtn").textContent=tr("↻ Refresh");checkAlerts()}finally{refreshing=false;}}
+async function refresh(){if(refreshing)return;refreshing=true;refreshMarketStatus();try{ $("refreshBtn").textContent=tr("↻ Updating"); await Promise.all([...new Set([...watch.map(x=>x.symbol),"^OMX","^GSPC","^IXIC"])].map(async symbol=>{try{quotes[symbol]=await getQuote(symbol)}catch(e){quotes[symbol]={error:e.message}}}));render();$("lastUpdate").textContent=new Date().toLocaleTimeString();$("refreshBtn").textContent=tr("↻ Refresh");checkAlerts()}finally{refreshing=false;}}
 function render(){let rows=watch.filter(x=>filter==="all"||x.market===filter);$("watchRows").innerHTML=rows.map(x=>{let q=quotes[x.symbol];return `<tr data-symbol="${esc(x.symbol)}"><td><span class="asset">${esc(x.symbol)}</span><small>${esc(x.name||"")}</small></td><td>${q&&!q.error?(x.symbol.startsWith("^")?fmt(q.price,"pts"):fmt(q.price,q.currency)):'<span class="muted">'+esc(tr(q?.error||"Loading"))+'</span>'}</td><td class="${q&&!q.error?cls(q.change):''}">${q&&!q.error?(q.change>=0?"+":"")+pct(q.changePct):"—"}</td><td class="muted">${q&&!q.error?time(q.timestamp)+(q.timestampKind==="bar"?(lang==="sv"?" (kursintervall)":" (bar)"):""):"—"}</td><td><button class="del" data-del="${esc(x.symbol)}" title="${esc(tr("Remove"))}">×</button></td></tr>`}).join("")||'<tr><td colspan="5" class="empty">No symbols in this list.</td></tr>';
 $("watchCount").textContent=watch.length;
-for(let [s,p,c] of [["^OMX","omxPrice","omxChange"],["^GSPC","spPrice","spChange"],["^IXIC","nasPrice","nasChange"]]){let q=quotes[s];$(p).textContent=q&&!q.error?Number(q.price).toLocaleString(lang==="sv"?"sv-SE":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+(lang==="sv"?" poäng":" pts"):"—";$(c).textContent=q&&!q.error?(q.changePct>=0?"+":"")+pct(q.changePct):tr("Awaiting quote");$(c).className=q&&!q.error?cls(q.change):"";$(c).title=q&&!q.error?tr("Previous close: ")+q.previous+" · "+time(q.timestamp):"";let stamp=$(p+"Time");if(stamp)stamp.textContent=q&&!q.error?time(q.timestamp)+(q.timestampKind==="bar"?(lang==="sv"?" · kursintervall":" · bar"):""):tr("No data")}
+for(let [s,p,c] of [["^OMX","omxPrice","omxChange"],["^GSPC","spPrice","spChange"],["^IXIC","nasPrice","nasChange"]]){let q=quotes[s];$(p).textContent=q&&!q.error?Number(q.price).toLocaleString(lang==="sv"?"sv-SE":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+(lang==="sv"?" poäng":" pts"):"—";$(c).textContent=q&&!q.error?(q.changePct>=0?"+":"")+pct(q.changePct):tr("Awaiting quote");$(c).className=q&&!q.error?cls(q.change):"";$(c).title=q&&!q.error?tr("Previous close: ")+q.previous+" · "+time(q.timestamp):"";let stamp=$(p+"Time");if(stamp)stamp.textContent=q&&!q.error?time(q.timestamp)+(q.timestampKind==="bar"?(lang==="sv"?" · kursintervall":" · bar"):q.timestampKind==="session_close"?(lang==="sv"?" · stängning":" · close"):""):tr("No data")}
 let opts=watch.filter(x=>!x.symbol.startsWith("^")).map(x=>`<option value="${esc(x.symbol)}">${esc(x.symbol)}</option>`).join("");$("alertSymbol").innerHTML=opts;$("chartSymbol").innerHTML=opts;
 if(!watch.some(x=>x.symbol===$("chartSymbol").value))$("chartSymbol").value=watch.find(x=>!x.symbol.startsWith("^"))?.symbol||"";
 $("alertCount").textContent=alerts.length+(lang==="sv"?" AKTIVA":" ACTIVE");renderAlerts();renderPositions();drawChart($("chartSymbol").value)}
