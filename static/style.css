@@ -6,3 +6,5 @@
 
 /* Ristic brand */
 .topbar{height:auto;min-height:100px;padding:12px 0;display:grid;grid-template-columns:1fr auto 1fr;gap:12px}.brand{grid-column:2;justify-content:center;min-width:0;color:#fff}.brand-logo{display:block;width:clamp(155px,48vw,245px);height:auto;max-height:80px}[data-theme=light] .brand{color:#101010}.top-actions{grid-column:3;justify-self:end}@media(max-width:600px){.topbar{min-height:92px;gap:6px;padding:10px 0}.brand-logo{max-height:70px}.top-actions{gap:0}}
+
+.tabs{overflow-x:auto;flex-wrap:nowrap}.tabs .tab{flex-shrink:0}.index-card small:last-child{font-size:11px;letter-spacing:0}
