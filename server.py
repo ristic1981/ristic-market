@@ -1,6 +1,6 @@
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
@@ -18,7 +18,28 @@ from functools import lru_cache
 
 ROOT = Path(__file__).parent
 app = FastAPI(title="Ristic Market API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# Private deployment: fail closed until the owner sets a strong password in Render.
+import base64, hmac
+@app.middleware("http")
+async def private_access(request: Request, call_next):
+    password = os.getenv("RISTIC_PRIVATE_PASSWORD", "")
+    if len(password) < 16:
+        return PlainTextResponse("Private service: owner configuration required.", status_code=503, headers={"Cache-Control":"no-store"})
+    auth = request.headers.get("authorization","")
+    valid = False
+    if auth.startswith("Basic "):
+        try:
+            raw = base64.b64decode(auth[6:],validate=True)
+            user, supplied = raw.split(b":",1)
+            valid = hmac.compare_digest(user,b"ristic") & hmac.compare_digest(supplied,password.encode())
+        except (ValueError, UnicodeError):
+            pass
+    if not valid:
+        return PlainTextResponse("Private Ristic Market",status_code=401,headers={"WWW-Authenticate":'Basic realm="Ristic Market", charset="UTF-8"',"Cache-Control":"no-store"})
+    response = await call_next(request)
+    response.headers["Cache-Control"]="private, no-store"
+    return response
+
 
 @app.get("/api/market-status")
 def market_status():
@@ -237,7 +258,7 @@ PUSH_PRIVATE = os.getenv("VAPID_PRIVATE_KEY","")
 PUSH_SUBJECT = os.getenv("VAPID_SUBJECT","")
 PUSH_DB = os.getenv("PUSH_DB_PATH","")
 def push_ready():
-    return bool(PUSH_PUBLIC and PUSH_PRIVATE and PUSH_SUBJECT and PUSH_DB)
+    return os.getenv("RISTIC_ENABLE_BACKGROUND_PUSH","") == "1" and bool(PUSH_PUBLIC and PUSH_PRIVATE and PUSH_SUBJECT and PUSH_DB)
 
 def push_db():
     db = sqlite3.connect(PUSH_DB,timeout=10)
