@@ -112,4 +112,37 @@ def search(q: str):
     except Exception:
         return []
 
+@app.get("/api/analysis/{symbol:path}")
+def analysis(symbol: str):
+    symbol = symbol.strip().upper()
+    if not symbol or len(symbol)>30:
+        raise HTTPException(400,"Invalid symbol")
+    return cached_analysis(symbol, int(time.time()//900))
+
+@lru_cache(maxsize=128)
+def cached_analysis(symbol, bucket):
+    try:
+        h = yf.Ticker(symbol).history(period="2y", interval="1d", auto_adjust=True)
+        c = h["Close"].dropna()
+        if len(c)<2:
+            raise ValueError("Insufficient history")
+        delta = c.diff()
+        def wilder(v):
+            out = pd.Series(float("nan"), index=v.index)
+            if len(v)>14:
+                out.iloc[14] = v.iloc[1:15].mean()
+                for i in range(15,len(v)):
+                    out.iloc[i] = (out.iloc[i-1]*13+v.iloc[i])/14
+            return out
+        gain = wilder(delta.clip(lower=0))
+        loss = wilder(-delta.clip(upper=0))
+        rsi = 100-100/(1+gain/loss)
+        rsi = rsi.mask((gain==0)&(loss==0),50)
+        macd = c.ewm(span=12,adjust=False,min_periods=12).mean()-c.ewm(span=26,adjust=False,min_periods=26).mean()
+        signal = macd.ewm(span=9,adjust=False,min_periods=9).mean()
+        frame = pd.DataFrame({"close":c,"ma50":c.rolling(50).mean(),"ma200":c.rolling(200).mean(),"rsi":rsi,"macd":macd,"signal":signal})
+        return {"symbol":symbol,"points":[{"date":str(i.date()),**{k:float(v) if math.isfinite(v) else None for k,v in row.items()}} for i,row in frame.tail(252).iterrows()]}
+    except Exception:
+        raise HTTPException(502,"Historical data unavailable")
+
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
