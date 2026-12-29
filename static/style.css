@@ -12,3 +12,5 @@
 /* Compact mobile watchlist */
 .watch-panel td:first-child small{display:block;color:var(--muted);font-size:10px;font-weight:400}.index-card span.positive{color:var(--green)}.index-card span.negative{color:var(--red)}
 @media(max-width:600px){.watch-panel table{white-space:normal;table-layout:fixed}.watch-panel th,.watch-panel td{padding:10px 4px;font-size:11px;overflow-wrap:anywhere}.watch-panel th:first-child{width:37%}.watch-panel th:nth-child(2){width:30%}.watch-panel th:nth-child(3){width:25%}.watch-panel th:nth-child(4),.watch-panel td:nth-child(4){display:none}.watch-panel th:last-child{width:8%}.watch-panel .del{padding:0;min-width:20px}.watch-panel .asset{font-size:11px}.tabs{scrollbar-width:thin}}
+
+@media(max-width:600px){.top-actions{gap:6px}.topbar{grid-template-columns:minmax(0,1fr) auto;gap:8px}.brand{grid-column:1;justify-content:center}.top-actions{grid-column:2}.watch-panel th{white-space:nowrap;overflow-wrap:normal;letter-spacing:0;font-size:10px}.index-card b{font-size:clamp(14px,4.2vw,18px);overflow-wrap:normal}.watch-panel td:nth-child(2),.watch-panel td:nth-child(3){font-variant-numeric:tabular-nums}}
