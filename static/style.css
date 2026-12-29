@@ -8,3 +8,7 @@
 .topbar{height:auto;min-height:100px;padding:12px 0;display:grid;grid-template-columns:1fr auto 1fr;gap:12px}.brand{grid-column:2;justify-content:center;min-width:0;color:#fff}.brand-logo{display:block;width:clamp(155px,48vw,245px);height:auto;max-height:80px}[data-theme=light] .brand{color:#101010}.top-actions{grid-column:3;justify-self:end}@media(max-width:600px){.topbar{min-height:92px;gap:6px;padding:10px 0}.brand-logo{max-height:70px}.top-actions{gap:0}}
 
 .tabs{overflow-x:auto;flex-wrap:nowrap}.tabs .tab{flex-shrink:0}.index-card small:last-child{font-size:11px;letter-spacing:0}
+
+/* Compact mobile watchlist */
+.watch-panel td:first-child small{display:block;color:var(--muted);font-size:10px;font-weight:400}.index-card span.positive{color:var(--green)}.index-card span.negative{color:var(--red)}
+@media(max-width:600px){.watch-panel table{white-space:normal;table-layout:fixed}.watch-panel th,.watch-panel td{padding:10px 4px;font-size:11px;overflow-wrap:anywhere}.watch-panel th:first-child{width:37%}.watch-panel th:nth-child(2){width:30%}.watch-panel th:nth-child(3){width:25%}.watch-panel th:nth-child(4),.watch-panel td:nth-child(4){display:none}.watch-panel th:last-child{width:8%}.watch-panel .del{padding:0;min-width:20px}.watch-panel .asset{font-size:11px}.tabs{scrollbar-width:thin}}
