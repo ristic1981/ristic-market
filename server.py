@@ -321,6 +321,6 @@ def start_push():
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","version":"2.2.1","pushConfigured":push_ready()}
+    return {"status":"ok","version":"2.2.2","pushConfigured":push_ready()}
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
