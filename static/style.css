@@ -16,3 +16,5 @@
 @media(max-width:600px){.top-actions{gap:6px}.topbar{grid-template-columns:minmax(0,1fr) auto;gap:8px}.brand{grid-column:1;justify-content:center}.top-actions{grid-column:2}.watch-panel th{white-space:nowrap;overflow-wrap:normal;letter-spacing:0;font-size:10px}.index-card b{font-size:clamp(14px,4.2vw,18px);overflow-wrap:normal}.watch-panel td:nth-child(2),.watch-panel td:nth-child(3){font-variant-numeric:tabular-nums}}
 
 .exchange-status{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}.exchange-chip{white-space:nowrap;border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:11px;color:var(--muted);background:var(--panel)}
+
+.technical-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.technical-controls button,.technical-controls select{min-height:36px;font-size:12px}#technicalFreshness,#technicalWindow{display:block;color:var(--muted);margin:8px 0}#technicalPanel .chart-wrap{height:250px;min-width:0;margin:12px 0}@media(max-width:600px){#technicalPanel .chart-wrap{height:220px}}
