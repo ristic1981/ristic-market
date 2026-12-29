@@ -145,4 +145,36 @@ def cached_analysis(symbol, bucket):
     except Exception:
         raise HTTPException(502,"Historical data unavailable")
 
+@app.get("/api/company-events/{symbol:path}")
+def company_events(symbol: str):
+    symbol = symbol.strip().upper()
+    if not symbol or len(symbol)>30:
+        raise HTTPException(400,"Invalid symbol")
+    return cached_events(symbol, int(time.time()//1800))
+
+@lru_cache(maxsize=128)
+def cached_events(symbol, bucket):
+    t = yf.Ticker(symbol)
+    news, dates = [], []
+    news_ok, calendar_ok = False, False
+    try:
+        for item in t.get_news(count=8):
+            c = item.get("content") or item
+            url = (c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url") or c.get("link")
+            if c.get("title") and isinstance(url,str) and url.startswith("https://"):
+                news.append({"title":c["title"],"url":url,"publisher":(c.get("provider") or {}).get("displayName") or c.get("publisher"),"published":c.get("pubDate") or c.get("providerPublishTime")})
+        news_ok = True
+    except Exception:
+        pass
+    try:
+        cal = t.calendar or {}
+        for d in cal.get("Earnings Date",[]) or []:
+            day = pd.Timestamp(d).date()
+            if day >= datetime.now(timezone.utc).date():
+                dates.append(str(day))
+        calendar_ok = True
+    except Exception:
+        pass
+    return {"news":news,"earnings":sorted(set(dates)),"newsAvailable":news_ok,"calendarAvailable":calendar_ok}
+
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
