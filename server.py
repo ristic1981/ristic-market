@@ -177,4 +177,34 @@ def cached_events(symbol, bucket):
         pass
     return {"news":news,"earnings":sorted(set(dates)),"newsAvailable":news_ok,"calendarAvailable":calendar_ok}
 
+@app.get("/api/disclosures/{symbol:path}")
+def disclosures(symbol: str):
+    symbol = symbol.strip().upper()
+    if not symbol or len(symbol)>30:
+        raise HTTPException(400,"Invalid symbol")
+    return cached_disclosures(symbol,int(time.time()//3600))
+
+@lru_cache(maxsize=128)
+def cached_disclosures(symbol,bucket):
+    t = yf.Ticker(symbol)
+    result = {"dividends":[],"insiders":[],"upcoming":{},"source":"Yahoo Finance"}
+    try:
+        h = t.history(period="1y",auto_adjust=False)
+        result["dividends"] = [{"date":str(i.date()),"amount":float(v)} for i,v in h["Dividends"].items() if math.isfinite(v) and v>0]
+    except Exception:
+        pass
+    try:
+        for k in ("Dividend Date","Ex-Dividend Date"):
+            v = (t.calendar or {}).get(k)
+            if v is not None and not pd.isna(v):
+                result["upcoming"][k] = str(pd.Timestamp(v).date())
+    except Exception:
+        pass
+    try:
+        for _,row in t.insider_transactions.head(15).iterrows():
+            result["insiders"].append({k:str(row[k]) for k in ("Start Date","Insider","Position","Transaction","Shares","Value","Text") if k in row and pd.notna(row[k])})
+    except Exception:
+        pass
+    return result
+
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
