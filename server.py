@@ -319,4 +319,8 @@ def start_push():
             pass
         threading.Thread(target=push_loop,daemon=True).start()
 
+@app.get("/api/health")
+def health():
+    return {"status":"ok","version":"2.2.1","pushConfigured":push_ready()}
+
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
