@@ -26,9 +26,13 @@ def quote(symbol: str):
             raise HTTPException(404, "No quote data returned for this symbol")
         hist = hist.dropna(subset=["Close"])
         last = hist.iloc[-1]
-        prev = hist.iloc[-2] if len(hist) > 1 else last
         price = float(last["Close"])
-        previous = float(prev["Close"])
+        daily = t.history(period="1mo", interval="1d", auto_adjust=False).dropna(subset=["Close"])
+        quote_date = hist.index[-1].date()
+        prior = daily[daily.index.date < quote_date]
+        if prior.empty:
+            raise HTTPException(502, "Previous trading day close unavailable")
+        previous = float(prior.iloc[-1]["Close"])
         info = {}
         try:
             fast = t.fast_info
@@ -40,7 +44,7 @@ def quote(symbol: str):
             "change": price-previous,
             "changePct": ((price-previous)/previous*100) if previous else 0,
             "currency": currency or ("SEK" if symbol.endswith(".ST") else "USD"),
-            "timestamp": int(time.time()),
+            "timestamp": int(hist.index[-1].timestamp()),
             "source": "Yahoo Finance (unofficial; may be delayed)",
             "history": [{"time": int(idx.timestamp()), "close": float(row["Close"])}
                         for idx, row in hist.tail(180).iterrows()]
