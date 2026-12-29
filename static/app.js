@@ -1,4 +1,5 @@
 let fxRates={},fxAt=0;
+let technicalData=null,technicalRange=365,technicalOffset=0;
 let technicalRequest=0, technicalSymbol="", technicalAt=0, technicalCharts=[];
 const lang=localStorage.getItem("risticLanguage")==="en"?"en":"sv";
 const dictionary={"MARKET DATA":"MARKNADSDATA","YOUR MARKET. YOUR WATCHLIST.":"DIN MARKNAD. DIN BEVAKNING.","Market overview":"Marknadsöversikt","Track the markets. Stay ahead of the move.":"Följ marknaderna och ligg steget före.","LAST FETCH":"SENASTE HÄMTNING","Waiting for data":"Väntar på data","↻ Refresh":"↻ Uppdatera","↻ Updating":"↻ Uppdaterar","Awaiting quote":"Väntar på kurs","MINA BEVAKNINGAR":"MINA BEVAKNINGAR","Bevakade värdepapper":"Bevakade värdepapper","PERSONAL TRACKER":"PERSONLIG BEVAKNING","My watchlist":"Min bevakningslista","＋ Add symbol":"＋ Lägg till","All":"Alla","Sweden":"Sverige","Norway":"Norge","Denmark":"Danmark","Finland":"Finland","Crypto":"Krypto","Other":"Övrigt","ASSET":"VÄRDEPAPPER","PRICE":"KURS","CHANGE":"FÖRÄNDRING","QUOTE TIME":"KURSTID","Loading your market workspace…":"Laddar marknadsöversikten…","PRICE NOTIFICATIONS":"KURSLARM","Price alerts":"Kurslarm","Rises above":"Stiger över","Falls below":"Sjunker under","Target price":"Målkurs","Create alert":"Skapa larm","No alerts yet.":"Inga larm ännu.","PORTFOLIO TRACKER":"PORTFÖLJ","My positions":"Mina innehav","＋ Add":"＋ Lägg till","No positions added.":"Inga innehav tillagda.","PRICE ACTION":"KURSUTVECKLING","Market chart":"Kursgraf","MARKET DISCOVERY":"HITTA VÄRDEPAPPER","Find an asset":"Hitta värdepapper","Search":"Sök","Search company or ticker (e.g. Volvo, Nvidia)":"Sök bolag eller symbol (t.ex. Volvo, Nvidia)","EXPAND YOUR WATCHLIST":"UTÖKA DIN BEVAKNING","Add a symbol":"Lägg till symbol","Enter a Yahoo Finance ticker symbol.":"Ange en symbol från Yahoo Finance.","Company name (optional)":"Bolagsnamn (valfritt)","Add to watchlist":"Lägg till i bevakningslistan","Loading":"Laddar","No data":"Ingen data","No symbols in this list.":"Inga värdepapper i listan.","Remove":"Ta bort","Above":"Över","Below":"Under","Waiting":"Väntar","Enter a ticker symbol":"Ange en börssymbol","Already in your watchlist":"Finns redan i bevakningslistan","Choose a symbol and target price":"Välj symbol och målkurs","Price alert created":"Kurslarm skapat","Ticker symbol (e.g. AAPL):":"Börssymbol (t.ex. AAPL):","Number of shares:":"Antal aktier:","Average purchase price (in quote currency):":"Genomsnittligt inköpspris (i kursvalutan):","Searching…":"Söker…","No results found.":"Inga resultat.","Search unavailable.":"Sökning är inte tillgänglig.","Toggle theme":"Byt tema","Independent market dashboard · Not investment advice":"Oberoende marknadsöversikt · Inte investeringsråd","Quotes from Yahoo Finance via an unofficial free endpoint. Data may be delayed. Change is relative to the preceding trading session close. Quote time is provider time or the start of the latest available price bar. Personal-use prototype.":"Kurser från Yahoo Finance via en inofficiell gratistjänst. Data kan vara fördröjda. Förändringen avser föregående handelsdags stängning. Kurstiden avser leverantörens tid eller början av senaste kursintervallet. Prototyp för privat bruk.","MY WATCHLIST":"MINA BEVAKNINGAR","Tracked symbols":"Bevakade värdepapper"};
@@ -91,27 +92,53 @@ render();refresh();setInterval(refresh,60000);
 
 
 async function loadTechnical(symbol){
- if(!symbol||!$("technicalPanel"))return;
+ if(!$("technicalPanel"))return;
+ if(!symbol){technicalRequest++;technicalSymbol="";technicalData=null;technicalCharts.forEach(c=>c.destroy());technicalCharts=[];$("technicalSummary").textContent="—";return;}
  if(symbol===technicalSymbol&&Date.now()-technicalAt<900000)return;
- technicalSymbol=symbol;technicalAt=Date.now();
+ if(symbol!==technicalSymbol)technicalOffset=0;
+ technicalSymbol=symbol;technicalAt=Date.now();technicalData=null;
  const request=++technicalRequest;
- $("technicalTitle").textContent=lang==="sv"?"Teknisk analys · dagskurser":"Technical analysis · daily prices";
- $("technicalSummary").textContent=tr("Loading");
+ $("technicalTitle").textContent=(watch.find(x=>x.symbol===symbol)?.name||symbol)+" · "+(lang==="sv"?"Teknisk analys":"Technical analysis");
+ $("technicalSummary").textContent=lang==="sv"?"Hämtar dagskurser…":"Loading daily prices…";
  technicalCharts.forEach(c=>c.destroy());technicalCharts=[];
  try{
  const r=await fetch("/api/analysis/"+encodeURIComponent(symbol));if(!r.ok)throw Error();
  const data=await r.json();if(request!==technicalRequest)return;
- const p=data.points;if(!p.length||!window.Chart)throw Error();
- const last=p[p.length-1], f=v=>v==null?"—":Number(v).toLocaleString(lang==="sv"?"sv-SE":"en-US",{maximumFractionDigits:2});
- $("technicalSummary").textContent=last.date+" · RSI(14): "+f(last.rsi)+" · MA50: "+f(last.ma50)+" · MA200: "+f(last.ma200)+" · MACD: "+f(last.macd)+(lang==="sv"?" · Justerade dagskurser, dagens värde kan vara preliminärt.":" · Adjusted daily prices; current day may be provisional.");
- const ds=(key,label,color)=>({label,data:p.map(x=>x[key]),borderColor:color,pointRadius:0,borderWidth:1.5,spanGaps:false});
- const make=(id,datasets,limits={})=>new Chart($(id),{type:"line",data:{labels:p.map(x=>x.date),datasets},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},scales:{x:{ticks:{maxTicksLimit:5}},y:limits}}});
- technicalCharts.push(make("technicalChart",[ds("close",lang==="sv"?"Kurs":"Price","#6ea8ff"),ds("ma50","MA50","#eab308"),ds("ma200","MA200","#e879f9")]));
- technicalCharts.push(make("rsiChart",[ds("rsi","RSI 14","#6ea8ff"),{label:"70",data:p.map(()=>70),borderColor:"#ef4444",pointRadius:0,borderDash:[4,4]},{label:"30",data:p.map(()=>30),borderColor:"#22c55e",pointRadius:0,borderDash:[4,4]}],{min:0,max:100}));
- technicalCharts.push(make("macdChart",[ds("macd","MACD","#6ea8ff"),ds("signal","Signal","#eab308")]));
+ if(!data.points.length||!window.Chart)throw Error();
+ technicalData=data.points;renderTechnical();
  }catch{if(request===technicalRequest){$("technicalSummary").textContent=lang==="sv"?"Historiska data saknas tillfälligt.":"Historical data temporarily unavailable.";technicalAt=0;}}
 }
-
+function renderTechnical(){
+ if(!technicalData)return;
+ const all=technicalData,last=all[all.length-1],end=new Date(last.date+"T00:00:00Z");
+ end.setUTCDate(end.getUTCDate()-technicalOffset);
+ const begin=new Date(end);begin.setUTCDate(begin.getUTCDate()-technicalRange);
+ const p=all.filter(x=>x.date>=begin.toISOString().slice(0,10)&&x.date<=end.toISOString().slice(0,10));
+ const f=v=>v==null?"—":Number(v).toLocaleString(lang==="sv"?"sv-SE":"en-US",{maximumFractionDigits:2});
+ $("technicalSummary").textContent=(lang==="sv"?"Senaste dagskurs: ":"Latest daily price: ")+last.date+" · RSI(14): "+f(last.rsi)+" · MA50: "+f(last.ma50)+" · MA200: "+f(last.ma200)+" · MACD: "+f(last.macd);
+ const q=quotes[technicalSymbol],age=Math.floor((Date.now()-new Date(last.date+"T00:00:00Z").getTime())/86400000);
+ $("technicalFreshness").textContent=(lang==="sv"?"Justerade dagskurser. Dagens värde kan vara preliminärt. ":"Adjusted daily prices. Current day may be provisional. ")+(age>3?(lang==="sv"?"Senaste dagsdata är "+age+" kalenderdagar gamla; helger och börshelgdagar kan påverka.":"Latest daily data is "+age+" calendar days old; weekends and holidays may affect this."):"")+(q?.timestamp&&new Date(q.timestamp*1000).toISOString().slice(0,10)>last.date?(lang==="sv"?" Nyare kursintervall finns än senaste dagsdata.":" A newer quote interval exists than the latest daily data."):"");
+ technicalCharts.forEach(c=>c.destroy());technicalCharts=[];
+ $("technicalWindow").textContent=p.length?p[0].date+" – "+p[p.length-1].date:"—";
+ $("technicalEarlier").disabled=begin.toISOString().slice(0,10)<=all[0].date;
+ $("technicalLater").disabled=technicalOffset===0;
+ const color=document.documentElement.dataset.theme==="light"?"#334155":"#cbd5e1";
+ const ds=(key,label,borderColor)=>({label,data:p.map(x=>x[key]),borderColor,pointRadius:p.length<10?2:0,borderWidth:1.6,spanGaps:false});
+ const make=(id,datasets,limits={})=>new Chart($(id),{type:"line",data:{labels:p.map(x=>x.date),datasets},options:{locale:lang==="sv"?"sv-SE":"en-US",responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color,boxWidth:12,font:{size:11}}},tooltip:{callbacks:{label:c=>c.dataset.label+": "+f(c.parsed.y)}}},scales:{x:{ticks:{color,maxTicksLimit:4,maxRotation:0,callback:function(v){return this.getLabelForValue(v).slice(5)}},grid:{display:false}},y:{ticks:{color},grid:{color:"rgba(148,163,184,.15)"},...limits}}}});
+ technicalCharts.push(make("technicalChart",[ds("close",lang==="sv"?"Kurs":"Price","#6ea8ff"),ds("ma50","MA50","#eab308"),ds("ma200","MA200","#e879f9")]));
+ technicalCharts.push(make("rsiChart",[ds("rsi","RSI 14","#6ea8ff"),{label:"70",data:p.map(()=>70),borderColor:"#ef4444",pointRadius:0,borderDash:[4,4]},{label:"30",data:p.map(()=>30),borderColor:"#22c55e",pointRadius:0,borderDash:[4,4]}],{min:0,max:100}));
+ const histogram=p.map(x=>x.macd==null||x.signal==null?null:x.macd-x.signal);
+ technicalCharts.push(make("macdChart",[ds("macd","MACD","#6ea8ff"),ds("signal","Signal","#eab308"),{type:"bar",label:"Histogram",data:histogram,backgroundColor:histogram.map(v=>v>=0?"#22c55e88":"#ef444488"),order:2}]));
+}
+if($("technicalRange")){
+ $("technicalRange").onchange=()=>{technicalRange=Number($("technicalRange").value);technicalOffset=0;renderTechnical()};
+ $("technicalEarlier").onclick=()=>{technicalOffset+=Math.max(1,Math.floor(technicalRange/2));renderTechnical()};
+ $("technicalLater").onclick=()=>{technicalOffset=Math.max(0,technicalOffset-Math.max(1,Math.floor(technicalRange/2)));renderTechnical()};
+ $("technicalEarlier").textContent=lang==="sv"?"‹ Tidigare":"‹ Earlier";
+ $("technicalLater").textContent=lang==="sv"?"Senare ›":"Later ›";
+ $("technicalRange").setAttribute("aria-label",lang==="sv"?"Tidsperiod":"Time range");
+ if(lang==="sv")[...$("technicalRange").options].forEach((o,i)=>o.textContent=["1 vecka","1 månad","3 månader","6 månader","1 år"][i]);
+}
 function renderMovers(){
  if(!$("movers"))return;
  $("moversTitle").textContent=lang==="sv"?"Vinnare och förlorare":"Gainers and losers";
