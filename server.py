@@ -8,6 +8,10 @@ import yfinance as yf
 import pandas as pd
 import time
 import math
+import os, json, sqlite3, secrets, threading, re
+from urllib.parse import urlparse
+from pydantic import BaseModel
+from pywebpush import webpush, WebPushException
 from datetime import datetime, timezone
 import exchange_calendars as xcals
 from functools import lru_cache
@@ -226,5 +230,93 @@ def cached_fx(bucket):
         except Exception:
             pass
     return {"rates":rates,"source":"Yahoo Finance","realtimeVerified":False}
+
+# Background alerts are opt-in and disabled until persistent storage and VAPID are configured.
+PUSH_PUBLIC = os.getenv("VAPID_PUBLIC_KEY","")
+PUSH_PRIVATE = os.getenv("VAPID_PRIVATE_KEY","")
+PUSH_SUBJECT = os.getenv("VAPID_SUBJECT","")
+PUSH_DB = os.getenv("PUSH_DB_PATH","")
+def push_ready():
+    return bool(PUSH_PUBLIC and PUSH_PRIVATE and PUSH_SUBJECT and PUSH_DB)
+
+def push_db():
+    db = sqlite3.connect(PUSH_DB,timeout=10)
+    db.execute("CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, symbol TEXT, direction TEXT, price REAL, subscription TEXT, expires INTEGER)")
+    return db
+
+class PushAlert(BaseModel):
+    symbol: str
+    direction: str
+    price: float
+    subscription: dict
+
+@app.get("/api/push/config")
+def push_config():
+    return {"enabled":push_ready(),"publicKey":PUSH_PUBLIC if push_ready() else None}
+
+@app.post("/api/push/alerts")
+def push_create(a: PushAlert):
+    if not push_ready():
+        raise HTTPException(503,"Background alerts not configured")
+    endpoint = a.subscription.get("endpoint","")
+    u = urlparse(endpoint)
+    if u.scheme!="https" or u.hostname not in ("fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com") or u.username or u.password or u.port not in (None,443):
+        raise HTTPException(400,"Unsupported push endpoint")
+    keys = a.subscription.get("keys",{})
+    if not all(isinstance(keys.get(k),str) and re.fullmatch(r"[A-Za-z0-9_-]{16,200}",keys[k]) for k in ("auth","p256dh")):
+        raise HTTPException(400,"Invalid subscription")
+    if not re.fullmatch(r"[A-Z0-9.^=-]{1,30}",a.symbol) or a.direction not in ("above","below") or not math.isfinite(a.price) or a.price<=0:
+        raise HTTPException(400,"Invalid alert")
+    token = secrets.token_urlsafe(32)
+    with push_db() as db:
+        db.execute("DELETE FROM alerts WHERE expires<?",(int(time.time()),))
+        if db.execute("SELECT COUNT(*) FROM alerts").fetchone()[0]>=500:
+            raise HTTPException(429,"Alert capacity reached")
+        db.execute("INSERT INTO alerts VALUES (?,?,?,?,?,?)",(token,a.symbol,a.direction,a.price,json.dumps({"endpoint":endpoint,"keys":keys}),int(time.time())+30*86400))
+    return {"id":token,"expiresInDays":30}
+
+@app.delete("/api/push/alerts/{token}")
+def push_delete(token: str):
+    if not push_ready():
+        raise HTTPException(503,"Background alerts not configured")
+    with push_db() as db:
+        db.execute("DELETE FROM alerts WHERE id=?",(token,))
+    return {"ok":True}
+
+def push_loop():
+    while True:
+        try:
+            with push_db() as db:
+                db.execute("DELETE FROM alerts WHERE expires<?",(int(time.time()),))
+                rows=db.execute("SELECT id,symbol,direction,price,subscription FROM alerts").fetchall()
+            current={}
+            for token,symbol,direction,target,subscription in rows:
+                try:
+                    if symbol not in current:
+                        current[symbol]=quote(symbol)
+                    q=current[symbol]
+                    if q["timestampKind"]!="bar" or time.time()-q["timestamp"]>1800:
+                        continue
+                    if not (q["price"]>=target if direction=="above" else q["price"]<=target):
+                        continue
+                    webpush(subscription_info=json.loads(subscription),data=json.dumps({"title":"Ristic Market","body":f"{symbol}: {q['price']:.2f} {q['currency']} (target {target:g})"}),vapid_private_key=PUSH_PRIVATE,vapid_claims={"sub":PUSH_SUBJECT},timeout=10,ttl=300)
+                    with push_db() as db:
+                        db.execute("DELETE FROM alerts WHERE id=?",(token,))
+                except WebPushException as e:
+                    if e.response is not None and e.response.status_code in (404,410):
+                        with push_db() as db:
+                            db.execute("DELETE FROM alerts WHERE id=?",(token,))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        time.sleep(60)
+
+@app.on_event("startup")
+def start_push():
+    if push_ready():
+        with push_db():
+            pass
+        threading.Thread(target=push_loop,daemon=True).start()
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
