@@ -37,7 +37,7 @@ async function refresh(){if(refreshing)return;refreshing=true;refreshMarketStatu
 function render(){let rows=watch.filter(x=>filter==="all"||x.market===filter);$("watchRows").innerHTML=rows.map(x=>{let q=quotes[x.symbol];return `<tr data-symbol="${esc(x.symbol)}"><td><span class="asset">${esc(x.symbol)}</span><small>${esc(x.name||"")}</small></td><td>${q&&!q.error?(x.symbol.startsWith("^")?fmt(q.price,"pts"):fmt(q.price,q.currency)):'<span class="muted">'+esc(tr(q?.error||"Loading"))+'</span>'}</td><td class="${q&&!q.error?cls(q.change):''}">${q&&!q.error?(q.change>=0?"+":"")+pct(q.changePct):"—"}</td><td class="muted">${q&&!q.error?time(q.timestamp)+(q.timestampKind==="bar"?(lang==="sv"?" (kursintervall)":" (bar)"):""):"—"}</td><td><button class="del" data-del="${esc(x.symbol)}" title="${esc(tr("Remove"))}">×</button></td></tr>`}).join("")||'<tr><td colspan="5" class="empty">No symbols in this list.</td></tr>';
 $("watchCount").textContent=watch.length;
 for(let [s,p,c] of [["^OMX","omxPrice","omxChange"],["^GSPC","spPrice","spChange"],["^IXIC","nasPrice","nasChange"]]){let q=quotes[s];$(p).textContent=q&&!q.error?Number(q.price).toLocaleString(lang==="sv"?"sv-SE":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+(lang==="sv"?" poäng":" pts"):"—";$(c).textContent=q&&!q.error?(q.changePct>=0?"+":"")+pct(q.changePct):tr("Awaiting quote");$(c).className=q&&!q.error?cls(q.change):"";$(c).title=q&&!q.error?tr("Previous close: ")+q.previous+" · "+time(q.timestamp):"";let stamp=$(p+"Time");if(stamp)stamp.textContent=q&&!q.error?time(q.timestamp)+(q.timestampKind==="bar"?(lang==="sv"?" · kursintervall":" · bar"):q.timestampKind==="session_close"?(lang==="sv"?" · stängning":" · close"):""):tr("No data")}
-let opts=watch.filter(x=>!x.symbol.startsWith("^")).map(x=>`<option value="${esc(x.symbol)}">${esc(x.symbol)}</option>`).join("");$("alertSymbol").innerHTML=opts;$("chartSymbol").innerHTML=opts;
+renderMovers();renderEventOptions();let selectedChart=$("chartSymbol").value;let opts=watch.filter(x=>!x.symbol.startsWith("^")).map(x=>`<option value="${esc(x.symbol)}">${esc(x.symbol)}</option>`).join("");$("alertSymbol").innerHTML=opts;$("chartSymbol").innerHTML=opts;if([...$("chartSymbol").options].some(o=>o.value===selectedChart))$("chartSymbol").value=selectedChart;
 if(!watch.some(x=>x.symbol===$("chartSymbol").value))$("chartSymbol").value=watch.find(x=>!x.symbol.startsWith("^"))?.symbol||"";
 $("alertCount").textContent=alerts.length+(lang==="sv"?" AKTIVA":" ACTIVE");renderAlerts();renderPositions();drawChart($("chartSymbol").value)}
 function renderAlerts(){$("alertsList").innerHTML=alerts.map((a,i)=>`<div class="alert-item"><div><b>${esc(a.symbol)}</b><small>${a.direction==="above"?tr("Above"):tr("Below")} ${a.price}</small></div><button class="del" data-alert="${i}">×</button></div>`).join("")||'<div class="empty">No alerts yet.</div>'}
@@ -87,3 +87,34 @@ async function loadTechnical(symbol){
  technicalCharts.push(make("macdChart",[ds("macd","MACD","#6ea8ff"),ds("signal","Signal","#eab308")]));
  }catch{if(request===technicalRequest){$("technicalSummary").textContent=lang==="sv"?"Historiska data saknas tillfälligt.":"Historical data temporarily unavailable.";technicalAt=0;}}
 }
+
+function renderMovers(){
+ if(!$("movers"))return;
+ $("moversTitle").textContent=lang==="sv"?"Vinnare och förlorare":"Gainers and losers";
+ $("moversNote").textContent=lang==="sv"?"Din bevakningslista, valt marknadsfilter. Senaste tillgängliga handelsdag; kurstider kan skilja sig.":"Your watchlist, selected market. Latest available session; quote times may differ.";
+ const rows=watch.filter(x=>(filter==="all"||x.market===filter)&&!x.symbol.startsWith("^")&&Number.isFinite(quotes[x.symbol]?.changePct)).map(x=>({...x,q:quotes[x.symbol]}));
+ const group=(positive)=>rows.filter(x=>positive?x.q.changePct>0:x.q.changePct<0).sort((a,b)=>positive?b.q.changePct-a.q.changePct:a.q.changePct-b.q.changePct).slice(0,5);
+ $("movers").innerHTML=[true,false].map(p=>"<h3>"+(p?(lang==="sv"?"Vinnare":"Gainers"):(lang==="sv"?"Förlorare":"Losers"))+"</h3>"+(group(p).map(x=>'<div class="result-item"><div><b>'+esc(x.symbol)+'</b><small>'+esc(time(x.q.timestamp))+'</small></div><b class="'+cls(x.q.changePct)+'">'+(p?"+":"")+pct(x.q.changePct)+'</b></div>').join("")||"<p>—</p>")).join("");
+}
+function renderEventOptions(){
+ const el=$("eventsSymbol");if(!el)return;
+ const old=el.value;
+ el.innerHTML=watch.filter(x=>!x.symbol.startsWith("^")).map(x=>'<option value="'+esc(x.symbol)+'">'+esc(x.symbol)+'</option>').join("");
+ if([...el.options].some(o=>o.value===old))el.value=old;
+}
+async function loadEvents(){
+ const symbol=$("eventsSymbol").value, box=$("eventsResult");if(!symbol)return;
+ const button=$("eventsLoad");button.disabled=true;box.textContent=tr("Loading");
+ try{
+ const r=await fetch("/api/company-events/"+encodeURIComponent(symbol));if(!r.ok)throw Error();
+ const d=await r.json();box.replaceChildren();
+ const add=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;box.append(e);return e};
+ add("h3",symbol+" · "+(lang==="sv"?"Rapportdatum (preliminära)":"Earnings dates (estimated)"));
+ add("p",d.earnings.join(" – ")||(lang==="sv"?"Inget tillgängligt rapportdatum":"No available earnings date"));
+ add("h3",lang==="sv"?"Nyheter":"News");
+ for(const n of d.news){const url=new URL(n.url);if(url.protocol!=="https:")continue;const a=add("a",n.title);a.href=url.href;a.target="_blank";a.rel="noopener noreferrer";add("p",[n.publisher,typeof n.published==="number"?time(n.published):n.published].filter(Boolean).join(" · "));}
+ if(!d.news.length)add("p",lang==="sv"?"Inga tillgängliga nyheter":"No available news");
+ add("small",lang==="sv"?"Källa: Yahoo Finance. Kontrollera rapportdatum hos bolaget.":"Source: Yahoo Finance. Verify earnings dates with the company.");
+ }catch{box.textContent=lang==="sv"?"Data saknas tillfälligt.":"Data temporarily unavailable."}finally{button.disabled=false;}
+}
+if($("eventsLoad")){$("eventsTitle").textContent=lang==="sv"?"Bolagsnyheter och rapportkalender":"Company news and earnings";$("eventsLoad").textContent=lang==="sv"?"Hämta":"Load";$("eventsLoad").onclick=loadEvents;}
